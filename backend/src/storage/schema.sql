@@ -5,17 +5,21 @@
 -- Enables Row Level Security (RLS) on all tables with NO public policies.
 -- ==============================================================================
 
--- 1. Accounts Table (Phase 8a foundation for 7c Google Sign-In & 7d Email)
+-- 0. Schema Version Ledger
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version INTEGER PRIMARY KEY,
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  description TEXT NOT NULL
+);
+
+-- 1. Accounts Table (Phase 8a / 7c Google Sign-In)
 CREATE TABLE IF NOT EXISTS accounts (
   id TEXT PRIMARY KEY,
   google_sub_hash TEXT UNIQUE,
   role TEXT NOT NULL DEFAULT 'user' CHECK(role = 'user'),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  email TEXT UNIQUE,
-  password_hash TEXT
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_accounts_google_sub ON accounts(google_sub_hash);
 ALTER TABLE accounts ENABLE ROW LEVEL SECURITY;
 
 -- 2. Bans Table (Keyed by identity hash; survives account deletion)
@@ -53,20 +57,25 @@ CREATE TABLE IF NOT EXISTS daily_summaries (
 
 ALTER TABLE daily_summaries ENABLE ROW LEVEL SECURITY;
 
--- 5. Moderation Reports (note capped at 500 chars via CHECK constraint)
+-- 5. Moderation Reports (note capped at 200 chars, canonical categories & statuses)
 CREATE TABLE IF NOT EXISTS reports (
   report_id TEXT PRIMARY KEY,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   session_id TEXT NOT NULL,
-  category TEXT NOT NULL,
-  note TEXT CHECK(note IS NULL OR length(note) <= 500),
+  category TEXT NOT NULL CHECK(category IN (
+    'urgent_minor_safety',
+    'urgent_violence_threat',
+    'nudity_sexual_content',
+    'harassment_hate',
+    'spam_bot'
+  )),
+  note TEXT CHECK(note IS NULL OR length(note) <= 200),
   reported_account_id TEXT,
   reporter_account_id TEXT,
-  status TEXT NOT NULL DEFAULT 'pending'
+  status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'reviewed', 'dismissed'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_reports_created_at ON reports(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_reports_reported_account ON reports(reported_account_id);
 CREATE INDEX IF NOT EXISTS idx_reports_reporter_account ON reports(reporter_account_id);
 ALTER TABLE reports ENABLE ROW LEVEL SECURITY;
-

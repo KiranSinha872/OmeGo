@@ -131,7 +131,7 @@ describe("Phase 4 Data Migration & Reconciliation Safety Tests", () => {
         reportId: "rep-mapped-2",
         timestamp: "2026-11-12T12:05:00Z",
         sessionId: "sess-temp-456",
-        category: "nudity",
+        category: "nudity_sexual_content",
         note: "Account holder report",
         reportedHashedToken: "acc-valid-reported",
         reporterHashedToken: "acc-valid-reporter"

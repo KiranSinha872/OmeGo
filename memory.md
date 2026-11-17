@@ -1,9 +1,38 @@
 # Shuup - Progress Memory & State Log
 
 ## Current Status
-- **Current Phase:** Phase 8a complete; Phase 7c next (Google sign-in only)
-- **Active Step:** Phase 8a committed with 108 tests passing; awaiting user 7c setup (Google credentials) and build prompt
-- **Next Step:** Phase 7c: Google sign-in only (no email/password, no account linking, no admin, no Supabase)
+- **Current Phase:** Supabase Storage Migration Applied and Verified (Pre-Phase 7c)
+- **Active Step:** Storage migration applied and verified on live Supabase: all six tables have RLS enabled with zero public policies, canonical constraints active on reports, legacy email/password_hash columns and redundant index removed from accounts, and migration version recorded in schema_migrations. 104 tests passing in backend.
+- **Next Step:** Phase 7c: Google Sign-In (verify Google ID token on Node server, salted hash, anonymous UUID account, signed session token).
+
+---
+
+## Supabase & Storage Layer Hardening (Phase 8 Pre-requisite)
+- **Canonical Categories & Note Cap:**
+  - Standardized strictly across frontend, backend safety, storage adapters, schema, and docs:
+    1. `urgent_minor_safety`
+    2. `urgent_violence_threat`
+    3. `nudity_sexual_content`
+    4. `harassment_hate`
+    5. `spam_bot`
+  - Note length capped at exactly 200 characters across all layers.
+  - Allowed report statuses: `'pending'`, `'reviewed'`, `'dismissed'`.
+  - Loud startup check (`validateStorageSchemaCompatibility`) ensures storage layer categories match safety definitions exactly.
+- **Durability Spill-to-Disk Fallback:**
+  - Reports queue spills overdue reports ($\ge 5$s or on DB write failure/shutdown) to append-only `backend/data/reports-pending.jsonl` (mode `0600`, parent dir `0700`).
+  - Size cap refusal prevents unbounded disk consumption.
+  - Automatic re-import and file deletion on recovery or restart once database reconnects.
+  - Flush/spill on `SIGINT` / `SIGTERM` / close ensures zero reports dropped.
+- **Schema Cleanup:**
+  - Removed dead `email` and `password_hash` columns from `accounts`.
+  - Removed redundant `idx_accounts_google_sub` index (unique constraint already indexes `google_sub_hash`).
+  - Keyed `bans.identity_hash` on salted Google user ID hash (`google_sub_hash`), surviving account deletion so banned users cannot recreate clean accounts.
+  - Added `schema_migrations` table for migration tracking.
+- **Strict Architecture Boundaries:**
+  - `matchmaker.js`, `signaling.js`, and `compatibility.js` have ZERO imports from the storage layer.
+  - ONLY `server.js` calls storage methods via asynchronous, non-blocking queues.
+- **Secrets & Credentials Safety:**
+  - Error logs and verification scripts sanitized to redact database connection strings, passwords, hostnames, and project identifiers.
 
 ---
 

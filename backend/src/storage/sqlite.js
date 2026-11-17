@@ -40,17 +40,13 @@ export function createSqliteDatabase(dbPath = ":memory:", options = {}) {
 
   // Create tables with strict CHECK constraints
   db.exec(`
-    -- 1. Accounts Table (Phase 8a foundation for 7c/7d)
+    -- 1. Accounts Table (Phase 8a foundation for 7c Google Sign-In)
     CREATE TABLE IF NOT EXISTS accounts (
       id TEXT PRIMARY KEY,
       google_sub_hash TEXT UNIQUE,
       role TEXT NOT NULL DEFAULT 'user' CHECK(role = 'user'),
-      created_at TEXT NOT NULL,
-      email TEXT UNIQUE,
-      password_hash TEXT
+      created_at TEXT NOT NULL
     );
-
-    CREATE INDEX IF NOT EXISTS idx_accounts_google_sub ON accounts(google_sub_hash);
 
     -- 2. Bans Table (Keyed by identity hash; survives account deletion)
     CREATE TABLE IF NOT EXISTS bans (
@@ -83,16 +79,22 @@ export function createSqliteDatabase(dbPath = ":memory:", options = {}) {
       unknown_calls INTEGER NOT NULL DEFAULT 0
     );
 
-    -- 5. Moderation Reports (note capped at 500 chars via CHECK constraint)
+    -- 5. Moderation Reports (note capped at 200 chars, canonical categories & statuses)
     CREATE TABLE IF NOT EXISTS reports (
       report_id TEXT PRIMARY KEY,
       created_at TEXT NOT NULL,
       session_id TEXT NOT NULL,
-      category TEXT NOT NULL,
-      note TEXT CHECK(note IS NULL OR length(note) <= 500),
+      category TEXT NOT NULL CHECK(category IN (
+        'urgent_minor_safety',
+        'urgent_violence_threat',
+        'nudity_sexual_content',
+        'harassment_hate',
+        'spam_bot'
+      )),
+      note TEXT CHECK(note IS NULL OR length(note) <= 200),
       reported_account_id TEXT,
       reporter_account_id TEXT,
-      status TEXT NOT NULL DEFAULT 'pending'
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'reviewed', 'dismissed'))
     );
 
     CREATE INDEX IF NOT EXISTS idx_reports_created_at ON reports(created_at DESC);
@@ -113,20 +115,16 @@ export function createSqliteDatabase(dbPath = ":memory:", options = {}) {
     `),
 
     insertAccount: db.prepare(`
-      INSERT INTO accounts (id, google_sub_hash, role, created_at, email, password_hash)
-      VALUES (?, ?, ?, ?, ?, ?);
+      INSERT INTO accounts (id, google_sub_hash, role, created_at)
+      VALUES (?, ?, ?, ?);
     `),
 
     getAccountById: db.prepare(`
-      SELECT id, google_sub_hash, role, created_at, email FROM accounts WHERE id = ?;
+      SELECT id, google_sub_hash, role, created_at FROM accounts WHERE id = ?;
     `),
 
     getAccountByGoogleSub: db.prepare(`
-      SELECT id, google_sub_hash, role, created_at, email FROM accounts WHERE google_sub_hash = ?;
-    `),
-
-    getAccountByEmail: db.prepare(`
-      SELECT id, google_sub_hash, role, created_at, email, password_hash FROM accounts WHERE email = ?;
+      SELECT id, google_sub_hash, role, created_at FROM accounts WHERE google_sub_hash = ?;
     `),
 
     deleteAccount: db.prepare(`

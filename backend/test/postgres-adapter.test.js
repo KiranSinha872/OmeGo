@@ -63,10 +63,15 @@ test("Phase 2 & 3: PostgreSQL Adapter, Configuration & Schema Validation", async
     assert.ok(callLogsDdl.includes("connection_type TEXT NOT NULL CHECK(connection_type IN ('direct', 'relay', 'unknown'))"));
   });
 
-  await t.test("5. Schema Constraints audit: reports note CHECK constraint and bans uniqueness", () => {
-    assert.ok(POSTGRES_SCHEMA_SQL.includes("note TEXT CHECK(note IS NULL OR length(note) <= 500)"));
+  await t.test("5. Schema Constraints audit: reports note CHECK constraint, canonical categories/statuses, and bans uniqueness", () => {
+    assert.ok(POSTGRES_SCHEMA_SQL.includes("note TEXT CHECK(note IS NULL OR length(note) <= 200)"));
+    assert.ok(POSTGRES_SCHEMA_SQL.includes("'urgent_minor_safety'"));
+    assert.ok(POSTGRES_SCHEMA_SQL.includes("'nudity_sexual_content'"));
+    assert.ok(POSTGRES_SCHEMA_SQL.includes("CHECK(status IN ('pending', 'reviewed', 'dismissed'))"));
     assert.ok(POSTGRES_SCHEMA_SQL.includes("identity_hash TEXT UNIQUE NOT NULL"));
     assert.ok(POSTGRES_SCHEMA_SQL.includes("google_sub_hash TEXT UNIQUE"));
+    assert.ok(!POSTGRES_SCHEMA_SQL.includes("email TEXT UNIQUE"), "email column must be removed from accounts");
+    assert.ok(!POSTGRES_SCHEMA_SQL.includes("idx_accounts_google_sub"), "redundant index must be removed");
   });
 
   await t.test("6. Mocked PostgreSQL operations: batchInsert, account ops, and transactions use parameterized queries", async () => {
@@ -194,7 +199,6 @@ test("Phase 2 & 3: PostgreSQL Adapter, Configuration & Schema Validation", async
       "createAccount",
       "getAccountById",
       "getAccountByGoogleSubHash",
-      "getAccountByEmail",
       "deleteAccount",
       "banIdentity",
       "isIdentityBanned",

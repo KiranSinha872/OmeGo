@@ -3,16 +3,19 @@ import pg from "pg";
 const { Pool } = pg;
 
 export const POSTGRES_SCHEMA_SQL = `
+  CREATE TABLE IF NOT EXISTS schema_migrations (
+    version INTEGER PRIMARY KEY,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    description TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS accounts (
     id TEXT PRIMARY KEY,
     google_sub_hash TEXT UNIQUE,
     role TEXT NOT NULL DEFAULT 'user' CHECK(role = 'user'),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    email TEXT UNIQUE,
-    password_hash TEXT
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   );
 
-  CREATE INDEX IF NOT EXISTS idx_accounts_google_sub ON accounts(google_sub_hash);
   ALTER TABLE accounts ENABLE ROW LEVEL SECURITY;
 
   CREATE TABLE IF NOT EXISTS bans (
@@ -51,11 +54,17 @@ export const POSTGRES_SCHEMA_SQL = `
     report_id TEXT PRIMARY KEY,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     session_id TEXT NOT NULL,
-    category TEXT NOT NULL,
-    note TEXT CHECK(note IS NULL OR length(note) <= 500),
+    category TEXT NOT NULL CHECK(category IN (
+      'urgent_minor_safety',
+      'urgent_violence_threat',
+      'nudity_sexual_content',
+      'harassment_hate',
+      'spam_bot'
+    )),
+    note TEXT CHECK(note IS NULL OR length(note) <= 200),
     reported_account_id TEXT,
     reporter_account_id TEXT,
-    status TEXT NOT NULL DEFAULT 'pending'
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'reviewed', 'dismissed'))
   );
 
   CREATE INDEX IF NOT EXISTS idx_reports_created_at ON reports(created_at DESC);
@@ -148,20 +157,20 @@ export function createPostgresDatabase(connectionString, options = {}) {
       }
     },
 
-    async createAccount({ id, googleSubHash, role = "user", email = null, passwordHash = null, createdAt }) {
+    async createAccount({ id, googleSubHash, role = "user", createdAt }) {
       const accountId = id || crypto.randomUUID();
       const timestamp = createdAt || new Date().toISOString();
       await pool.query(
-        `INSERT INTO accounts (id, google_sub_hash, role, created_at, email, password_hash)
-         VALUES ($1, $2, $3, $4, $5, $6);`,
-        [accountId, googleSubHash || null, role, timestamp, email || null, passwordHash || null]
+        `INSERT INTO accounts (id, google_sub_hash, role, created_at)
+         VALUES ($1, $2, $3, $4);`,
+        [accountId, googleSubHash || null, role, timestamp]
       );
-      return { id: accountId, googleSubHash, role, createdAt: timestamp, email };
+      return { id: accountId, googleSubHash, role, createdAt: timestamp };
     },
 
     async getAccountById(id) {
       const res = await pool.query(
-        `SELECT id, google_sub_hash, role, created_at, email FROM accounts WHERE id = $1;`,
+        `SELECT id, google_sub_hash, role, created_at FROM accounts WHERE id = $1;`,
         [id]
       );
       return res.rows[0] || null;
@@ -170,17 +179,8 @@ export function createPostgresDatabase(connectionString, options = {}) {
     async getAccountByGoogleSubHash(googleSubHash) {
       if (!googleSubHash) return null;
       const res = await pool.query(
-        `SELECT id, google_sub_hash, role, created_at, email FROM accounts WHERE google_sub_hash = $1;`,
+        `SELECT id, google_sub_hash, role, created_at FROM accounts WHERE google_sub_hash = $1;`,
         [googleSubHash]
-      );
-      return res.rows[0] || null;
-    },
-
-    async getAccountByEmail(email) {
-      if (!email) return null;
-      const res = await pool.query(
-        `SELECT id, google_sub_hash, role, created_at, email, password_hash FROM accounts WHERE email = $1;`,
-        [email.toLowerCase()]
       );
       return res.rows[0] || null;
     },

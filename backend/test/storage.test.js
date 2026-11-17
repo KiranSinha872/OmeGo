@@ -55,7 +55,7 @@ test("Phase 8a: Storage Layer, Accounts, Bans & Telemetry", async (t) => {
     }
   });
 
-  await t.test("2. CHECK constraints: rejects invalid connection_type, invalid role, or oversized note (>500 chars)", async () => {
+  await t.test("2. CHECK constraints: rejects invalid connection_type, invalid role, or oversized note (>200 chars)", async () => {
     const dbPath = getTempDbPath();
     const storage = createStorageAdapter({ dbPath });
 
@@ -69,8 +69,8 @@ test("Phase 8a: Storage Layer, Accounts, Bans & Telemetry", async (t) => {
         });
       }, /CHECK constraint failed/);
 
-      // 2. Oversized note (>500 chars) is truncated in code and guarded by CHECK constraint
-      const longNote = "a".repeat(600);
+      // 2. Oversized note (>200 chars) is truncated in code and guarded by CHECK constraint
+      const longNote = "a".repeat(250);
       storage.saveReport({
         reportId: "rep-trunc",
         sessionId: "sess-1",
@@ -80,11 +80,64 @@ test("Phase 8a: Storage Layer, Accounts, Bans & Telemetry", async (t) => {
       await storage.flushQueue();
 
       const rep = storage.getReportById("rep-trunc");
-      assert.equal(rep.note.length, 500);
+      assert.equal(rep.note.length, 200);
+
+      // 3. Reports in EACH canonical category are accepted
+      const canonicalCategories = [
+        "urgent_minor_safety",
+        "urgent_violence_threat",
+        "nudity_sexual_content",
+        "harassment_hate",
+        "spam_bot"
+      ];
+
+      for (const cat of canonicalCategories) {
+        storage.saveReport({
+          reportId: `rep-cat-${cat}`,
+          sessionId: `sess-${cat}`,
+          category: cat,
+          note: `Testing ${cat}`
+        });
+      }
+      await storage.flushQueue();
+
+      for (const cat of canonicalCategories) {
+        const saved = storage.getReportById(`rep-cat-${cat}`);
+        assert.ok(saved, `Report for category ${cat} must exist`);
+        assert.equal(saved.category, cat);
+      }
+
+      // 4. Invalid category fails
+      assert.throws(() => {
+        storage.saveReport({
+          sessionId: "sess-bad",
+          category: "invalid_category",
+          note: "bad"
+        });
+      }, /Invalid report category/);
+
+      // 5. Allowed statuses: pending, reviewed, dismissed
+      storage.updateReportStatus("rep-trunc", "reviewed");
+      assert.equal(storage.getReportById("rep-trunc").status, "reviewed");
+
+      storage.updateReportStatus("rep-trunc", "dismissed");
+      assert.equal(storage.getReportById("rep-trunc").status, "dismissed");
+
+      assert.throws(() => {
+        storage.updateReportStatus("rep-trunc", "resolved"); // Disallowed status
+      }, /Invalid report status/);
     } finally {
       await storage.close();
       cleanupTempDb(dbPath);
     }
+  });
+
+  await t.test("2b. Startup check: fails loudly if app categories and schema categories differ", () => {
+    assert.throws(() => {
+      createStorageAdapter({
+        reportCategories: ["urgent_minor_safety", "missing_other_categories"]
+      });
+    }, /Startup failed: App report categories/);
   });
 
   await t.test("3. queue overflow: call logs drop oldest entry under backpressure, reports are NEVER dropped", async () => {
@@ -189,7 +242,7 @@ test("Phase 8a: Storage Layer, Accounts, Bans & Telemetry", async (t) => {
       storage.saveReport({
         reportId: "rep-shutdown-1",
         sessionId: "sess-sd",
-        category: "underage_user",
+        category: "urgent_minor_safety",
         note: "Pre-shutdown report"
       });
 
@@ -307,6 +360,55 @@ test("Phase 8a: Storage Layer, Accounts, Bans & Telemetry", async (t) => {
     }
   });
 
+  await t.test("7b. Ban persistence across account recreation: bans use same salted hash as accounts.google_sub_hash", async () => {
+    const storage = createStorageAdapter({ backend: "sqlite", dbPath: ":memory:" });
+
+    try {
+      // Injected hash function representing Google account identity derivation
+      const fakeGoogleSalt = "fake-google-account-salt-min-32-chars-long";
+      const hashGoogleSub = (sub, salt) =>
+        crypto.createHmac("sha256", salt).update(sub).digest("hex");
+
+      const rawGoogleSub = "google-sub-1029384756";
+      const googleSubHash = hashGoogleSub(rawGoogleSub, fakeGoogleSalt);
+
+      // 1. Initial sign-in: account A created
+      const accountAId = crypto.randomUUID();
+      storage.createAccount({
+        id: accountAId,
+        googleSubHash,
+        role: "user"
+      });
+      assert.equal(storage.getAccountById(accountAId).google_sub_hash, googleSubHash);
+
+      // 2. Account A gets banned using the EXACT SAME salted hash
+      storage.banIdentity({
+        identityHash: googleSubHash,
+        reason: "severe_safety_violation"
+      });
+      assert.equal(storage.isIdentityBanned(googleSubHash), true);
+
+      // 3. User deletes account A to evade ban
+      const deleted = storage.deleteAccount(accountAId);
+      assert.equal(deleted, true);
+      assert.equal(storage.getAccountById(accountAId), null);
+
+      // 4. Ban on the salted identity hash survives account deletion
+      assert.equal(storage.isIdentityBanned(googleSubHash), true);
+
+      // 5. User signs in again with the same Google account
+      // Same raw Google Sub + same GOOGLE_ACCOUNT_SALT produces the identical googleSubHash
+      const recomputedHash = hashGoogleSub(rawGoogleSub, fakeGoogleSalt);
+      assert.equal(recomputedHash, googleSubHash);
+
+      // Pre-admission check detects the identity hash is STILL banned
+      const isStillBanned = storage.isIdentityBanned(recomputedHash);
+      assert.equal(isStillBanned, true, "Banned Google user must remain banned even after account deletion and new sign-in attempt");
+    } finally {
+      await storage.close();
+    }
+  });
+
   await t.test("8. account deletion - clean user: completely clears reported reference (sets to NULL) and keeps bans table intact", async () => {
     const dbPath = getTempDbPath();
     const storage = createStorageAdapter({ dbPath });
@@ -326,7 +428,7 @@ test("Phase 8a: Storage Layer, Accounts, Bans & Telemetry", async (t) => {
       storage.saveReport({
         reportId,
         sessionId: "sess-clean-test",
-        category: "inappropriate_content",
+        category: "spam_bot",
         note: "non-violating misunderstanding",
         reportedAccountId: accountId,
         reporterAccountId: "rep-2",
@@ -366,7 +468,7 @@ test("Phase 8a: Storage Layer, Accounts, Bans & Telemetry", async (t) => {
       storage.saveReport({
         reportId,
         sessionId: "sess-rep-del",
-        category: "underage_user",
+        category: "urgent_minor_safety",
         note: "Saw underage person",
         reportedAccountId: "some-user-123",
         reporterAccountId: reporterId

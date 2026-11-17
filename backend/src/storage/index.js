@@ -3,6 +3,39 @@ import { createSqliteDatabase } from "./sqlite.js";
 import { createPostgresDatabase } from "./postgres.js";
 import { createStorageQueue } from "./queue.js";
 import { SUPABASE_DB_URL, STORAGE_BACKEND, NODE_ENV } from "../config.js";
+import { REPORT_CATEGORIES } from "../safety.js";
+
+export const ALLOWED_REPORT_CATEGORIES = Object.freeze([
+  "urgent_minor_safety",
+  "urgent_violence_threat",
+  "nudity_sexual_content",
+  "harassment_hate",
+  "spam_bot"
+]);
+
+export const ALLOWED_REPORT_STATUSES = Object.freeze([
+  "pending",
+  "reviewed",
+  "dismissed"
+]);
+
+export const MAX_REPORT_NOTE_LENGTH = 200;
+
+export function validateStorageSchemaCompatibility({ allowedCategories, schemaCategories } = {}) {
+  const appCategories = allowedCategories || REPORT_CATEGORIES;
+  const targetCategories = schemaCategories || ALLOWED_REPORT_CATEGORIES;
+  if (!Array.isArray(appCategories) || !Array.isArray(targetCategories)) {
+    throw new Error("Startup failed: Report category lists must be arrays.");
+  }
+  const appSet = new Set(appCategories);
+  const targetSet = new Set(targetCategories);
+  if (appSet.size !== targetSet.size || ![...appSet].every((cat) => targetSet.has(cat))) {
+    throw new Error(
+      `Startup failed: App report categories (${[...appSet].join(", ")}) do not match storage schema allowed values (${[...targetSet].join(", ")}).`
+    );
+  }
+  return true;
+}
 
 /**
  * Creates a high-performance, non-blocking storage adapter.
@@ -12,6 +45,12 @@ export function createStorageAdapter(options = {}) {
   const logger = options.logger || console;
   const maxCallLogQueueSize = options.maxCallLogQueueSize || 500;
   const flushIntervalMs = options.flushIntervalMs || 50;
+
+  // Startup check: Fail loudly if app categories do not match schema allowed values
+  validateStorageSchemaCompatibility({
+    allowedCategories: options.reportCategories || REPORT_CATEGORIES,
+    schemaCategories: options.schemaCategories || ALLOWED_REPORT_CATEGORIES
+  });
 
   // Determine backend: explicit option > SUPABASE_DB_URL presence > STORAGE_BACKEND config
   let backend = options.backend;
@@ -53,6 +92,10 @@ export function createStorageAdapter(options = {}) {
   const queue = createStorageQueue(dbDriver, {
     maxCallLogQueueSize,
     flushIntervalMs,
+    spillThresholdMs: options.spillThresholdMs,
+    pendingReportsPath: options.pendingReportsPath,
+    maxPendingFileSize: options.maxPendingFileSize,
+    timeProvider: options.timeProvider,
     logger
   });
 
@@ -85,15 +128,22 @@ export function createStorageAdapter(options = {}) {
 
     /**
      * Non-blocking report persistence. Never dropped under queue overflow.
+     * Enforces canonical categories, statuses, and 200-char note cap.
      */
     saveReport({ reportId, createdAt, sessionId, category, note, reportedAccountId, reporterAccountId, status = "pending" }) {
       if (!sessionId || !category) return;
+      if (!ALLOWED_REPORT_CATEGORIES.includes(category)) {
+        throw new Error(`Invalid report category: ${category}`);
+      }
+      if (!ALLOWED_REPORT_STATUSES.includes(status)) {
+        throw new Error(`Invalid report status: ${status}`);
+      }
       const data = {
         reportId: reportId || crypto.randomUUID(),
         createdAt: createdAt || new Date().toISOString(),
         sessionId,
         category,
-        note: note ? String(note).slice(0, 500) : null,
+        note: note ? String(note).slice(0, MAX_REPORT_NOTE_LENGTH) : null,
         reportedAccountId: reportedAccountId || null,
         reporterAccountId: reporterAccountId || null,
         status
@@ -139,6 +189,9 @@ export function createStorageAdapter(options = {}) {
     },
 
     updateReportStatus(reportId, status) {
+      if (!ALLOWED_REPORT_STATUSES.includes(status)) {
+        throw new Error(`Invalid report status: ${status}`);
+      }
       if (isPostgres) {
         return dbDriver.updateReportStatus(reportId, status);
       }
@@ -146,11 +199,11 @@ export function createStorageAdapter(options = {}) {
     },
 
     /**
-     * Accounts management (Phase 8a foundation for 7c/7d).
+     * Accounts management (Phase 8a foundation for 7c Google Sign-In).
      */
-    createAccount({ id, googleSubHash, role = "user", email = null, passwordHash = null }) {
+    createAccount({ id, googleSubHash, role = "user" }) {
       if (isPostgres) {
-        return dbDriver.createAccount({ id, googleSubHash, role, email, passwordHash });
+        return dbDriver.createAccount({ id, googleSubHash, role });
       }
       const accountId = id || crypto.randomUUID();
       const createdAt = new Date().toISOString();
@@ -158,11 +211,9 @@ export function createStorageAdapter(options = {}) {
         accountId,
         googleSubHash || null,
         role,
-        createdAt,
-        email || null,
-        passwordHash || null
+        createdAt
       );
-      return { id: accountId, googleSubHash, role, createdAt, email };
+      return { id: accountId, googleSubHash, role, createdAt };
     },
 
     getAccountById(id) {
@@ -178,14 +229,6 @@ export function createStorageAdapter(options = {}) {
         return dbDriver.getAccountByGoogleSubHash(googleSubHash);
       }
       return dbDriver.stmts.getAccountByGoogleSub.get(googleSubHash) || null;
-    },
-
-    getAccountByEmail(email) {
-      if (!email) return null;
-      if (isPostgres) {
-        return dbDriver.getAccountByEmail(email);
-      }
-      return dbDriver.stmts.getAccountByEmail.get(email.toLowerCase()) || null;
     },
 
     /**

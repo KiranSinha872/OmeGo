@@ -194,7 +194,7 @@ export async function parseAndReconcileJsonl({
           reportId,
           timestamp,
           category,
-          note: note ? note.slice(0, 500) : null
+          note: note ? note.slice(0, 200) : null
           // Prohibited raw tokens and session IDs are sequestered in review manifest, not inserted into public schema
         }
       });
@@ -230,7 +230,7 @@ export async function parseAndReconcileJsonl({
         reportId,
         createdAt: timestamp,
         category,
-        note: note ? note.slice(0, 500) : null,
+        note: note ? note.slice(0, 200) : null,
         reportedAccountId: mappedReportedAccount,
         reporterAccountId: mappedReporterAccount,
         status: "pending"

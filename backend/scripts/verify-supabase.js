@@ -48,7 +48,7 @@ async function runPreMigrationVerification() {
       SELECT table_name 
       FROM information_schema.tables 
       WHERE table_schema = 'public' 
-        AND table_name IN ('accounts', 'bans', 'call_logs', 'daily_summaries', 'reports');
+        AND table_name IN ('accounts', 'bans', 'call_logs', 'daily_summaries', 'reports', 'schema_migrations');
     `);
     report.tablesVerified = tablesRes.rows.map((r) => r.table_name).sort();
 
@@ -58,7 +58,7 @@ async function runPreMigrationVerification() {
       FROM pg_class 
       JOIN pg_namespace ON pg_namespace.oid = pg_class.relnamespace 
       WHERE pg_namespace.nspname = 'public' 
-        AND relname IN ('accounts', 'bans', 'call_logs', 'daily_summaries', 'reports');
+        AND relname IN ('accounts', 'bans', 'call_logs', 'daily_summaries', 'reports', 'schema_migrations');
     `);
     for (const row of rlsRes.rows) {
       report.rlsVerified[row.relname] = row.relrowsecurity;
@@ -69,7 +69,7 @@ async function runPreMigrationVerification() {
       SELECT schemaname, tablename, policyname, roles 
       FROM pg_policies 
       WHERE schemaname = 'public' 
-        AND tablename IN ('accounts', 'bans', 'call_logs', 'daily_summaries', 'reports');
+        AND tablename IN ('accounts', 'bans', 'call_logs', 'daily_summaries', 'reports', 'schema_migrations');
     `);
     report.publicPoliciesFound = policiesRes.rows.length;
 
@@ -90,15 +90,20 @@ async function runPreMigrationVerification() {
     if (client) {
       try { await client.query("ROLLBACK;"); } catch (_) {}
     }
-    report.errors.push(err.message);
+    const sanitizedError = (err.message || "")
+      .replace(/postgresql:\/\/[^@\s]+@[^\s/]+/gi, "postgresql://<redacted>")
+      .replace(/[a-z0-9_\-]+\.supabase\.co/gi, "<redacted-host>")
+      .replace(/[a-z0-9_\-]+\.pooler\.supabase\.com/gi, "<redacted-host>")
+      .replace(/postgres\.[a-z0-9_\-]+/gi, "postgres.<redacted-project>");
+    report.errors.push(sanitizedError);
   } finally {
     if (client) client.release();
     await pool.end();
   }
 
-  const allFiveTables = ["accounts", "bans", "call_logs", "daily_summaries", "reports"];
-  const allTablesPresent = allFiveTables.every((t) => report.tablesVerified.includes(t));
-  const allRlsActive = allFiveTables.every((t) => report.rlsVerified[t] === true);
+  const allSixTables = ["accounts", "bans", "call_logs", "daily_summaries", "reports", "schema_migrations"];
+  const allTablesPresent = allSixTables.every((t) => report.tablesVerified.includes(t));
+  const allRlsActive = allSixTables.every((t) => report.rlsVerified[t] === true);
   const success = report.connection && report.schemaCreation && allTablesPresent && allRlsActive && report.publicPoliciesFound === 0 && report.permissionTest;
 
   console.log(JSON.stringify({
