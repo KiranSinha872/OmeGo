@@ -1,9 +1,29 @@
-# Shuup - Progress Memory & State Log
+# OmeGo - Progress Memory & State Log
 
 ## Current Status
-- **Current Phase:** Supabase Storage Migration Applied and Verified (Pre-Phase 7c)
-- **Active Step:** Storage migration applied and verified on live Supabase: all six tables have RLS enabled with zero public policies, canonical constraints active on reports, legacy email/password_hash columns and redundant index removed from accounts, and migration version recorded in schema_migrations. 104 tests passing in backend.
-- **Next Step:** Phase 7c: Google Sign-In (verify Google ID token on Node server, salted hash, anonymous UUID account, signed session token).
+- **Current Phase:** Full-Stack Next.js 16 Unified Migration Complete (Project Renamed to OmeGo)
+- **Active Step:** Entire application migrated from split React + Vite + standalone Node HTTP server to unified Next.js 16 full-stack architecture with App Router, React 19, and custom Node.js server integrating Socket.IO. Production build (`next build`) and test suite (124 tests in `node --test`) verified and passing with 0 audit vulnerabilities.
+- **Next Step:** Ready for deployment or next phase development.
+
+---
+
+## Next.js 16 Unified Full-Stack Architecture
+- **Single Process / Port:** Custom HTTP server (`server.js`) hosts both Next.js App Router and persistent Socket.IO on port 3000.
+- **Client Components:** WebRTC peer connection management and Socket.IO real-time event wiring isolated cleanly in Client Components (`src/components/ShuupApp.jsx`, `src/lib/webrtc.js`) with SSR guards.
+- **Server-Only Modules:** Matchmaker, compatibility resolution, ICE management, safety/rate-limiting, and storage queues isolated in independent modules under `src/server/`.
+- **Healthcheck Route Handlers:** `app/health/route.js` and `app/api/health/route.js` provide fast JSON `{ status: "ok" }` responses.
+- **Verification:** 124 passing tests covering matchmaking, WebRTC signaling, safety rate limiting, durability queues, PostgreSQL/SQLite adapters, Next.js server boot, and graceful shutdown.
+
+---
+
+## Phase 8a Baseline: Supabase Storage, Durable Report Spill, Canonical Constraints
+- **Migration 001 & 002 Applied:**
+  - Storage adapters for SQLite and PostgreSQL (Supabase) fully functional with non-blocking queues.
+  - Removed dead `email` and `password_hash` columns from `accounts`.
+  - Removed duplicate `idx_accounts_google_sub` index.
+  - Standardized canonical report categories and 200-char note limits.
+  - Durable spill-to-disk fallback for reports when Supabase is unreachable.
+  - `schema_migrations` tracking enabled with RLS on all tables and 0 public policies.
 
 ---
 

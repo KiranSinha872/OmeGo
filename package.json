@@ -1,0 +1,22 @@
+{
+  "name": "omego",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.js",
+    "build": "next build",
+    "start": "NODE_ENV=production node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "next": "^16.4.6",
+    "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "socket.io": "^4.8.1",
+    "socket.io-client": "^4.8.4"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}

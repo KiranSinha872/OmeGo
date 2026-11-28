@@ -1,10 +1,15 @@
-# Shuup - Project Folder Structure
+# OmeGo - Project Folder Structure
 
-This document outlines the current project layout and planned structure. `frontend/` and `backend/` are strictly independent projects with their own dependencies, configuration, and scripts.
+This document outlines the unified Next.js 16 full-stack project layout. Frontend and backend are unified into a single full-stack Next.js project with App Router, React 19, and a custom Node.js server integrating Socket.IO.
 
 ```text
-Shuup/
-├── .gitignore                      # Root ignore for OS files and local editor settings
+OmeGo/
+├── .gitignore                      # Root ignore for OS files, dependencies, .next/, and local databases
+├── .env.example                    # Unified environment configuration template
+├── package.json                    # Unified Next.js dependencies, scripts, and engine constraints
+├── next.config.mjs                 # Next.js 16 configuration (serverExternalPackages)
+├── server.js                       # Custom Node.js HTTP server (Next.js + Socket.IO + Server Lifecycle)
+├── README.md                       # Architecture, setup, development, and production deployment guide
 ├── AGENTS.md                       # Agent development guidelines (Ponytail mode)
 ├── memory.md                       # Project progress log and state tracker
 ├── SHUUP_PROJECT_BRIEF_FINAL.md   # Original customer specification
@@ -16,39 +21,53 @@ Shuup/
 │   ├── phases.md                   # 9-step development phases with acceptance criteria
 │   ├── design.md                   # Visual system, layout, and component design specs
 │   └── moderation-procedure.md     # Operational moderation, ban procedure, and incident response runbook
-├── frontend/                       # Vite + React client application (Plain JavaScript)
-│   ├── .env.example                # Example client variables (e.g., VITE_BACKEND_URL)
-│   ├── .gitignore                  # Client ignore (node_modules, .env*, dist)
-│   ├── package.json                # Frontend package dependencies, build scripts, and node --test
-│   ├── vite.config.js              # Vite dev server and build configuration (port 3000)
-│   ├── index.html                  # Single-page application HTML entry mount
-│   ├── src/
-│   │   ├── main.jsx                # React root bootstrap and DOM rendering
-│   │   ├── App.jsx                 # Primary app state machine (consent gate, idle, waiting, matched call views)
-│   │   ├── webrtc.js               # WebRTC peer connection manager (STUN, streams, ICE candidate buffering)
-│   │   ├── safety-helpers.js       # Pure safety helper functions (validation, mapping, countdown)
-│   │   ├── App.css                 # [Planned Phase 6+] Split-screen and responsive design styling
-│   │   ├── components/             # Modular UI components (ConsentGate, ReportModal, BlockConfirmModal, PreviousPartnerNotice)
-│   │   └── pages/                  # [Planned Phase 8] Protected /admin route
-│   └── test/
-│       └── safety-helpers.test.js  # Frontend unit tests for safety helpers and consent logic
-└── backend/                        # Plain Node.js HTTP + Socket.IO server (No Express)
-    ├── .env.example                # Example server variables (PORT, CORS_ORIGIN, SERVER_SALT, MAX_CONNECTIONS)
-    ├── .gitignore                  # Backend ignore (node_modules, .env*, data/)
-    ├── package.json                # Backend dependencies, start scripts, and node --test script
-    ├── data/                       # Git-ignored local directory (reports.jsonl with 0600 permissions)
-    ├── src/
-    │   ├── server.js               # Node HTTP server, /health endpoint, and Socket.IO initialization
-    │   ├── config.js               # Server configuration and tunable numeric constants with environment fallbacks
-    │   ├── matchmaker.js           # In-memory queue, atomic mutual compatibility matcher, session store
-    │   ├── compatibility.js        # Pure mutual compatibility rules and join-queue payload validator
-    │   ├── signaling.js            # WebRTC signaling router scoped strictly to paired partners
-    │   ├── ice.js                  # ICE server manager, cached TURN credential provider, STUN fallback
-    │   └── safety.js               # Handshake auth, token hashing, rate limiting, reports, blocks & cooldown
-    └── test/
-        ├── compatibility.test.js   # Unit tests for pure isCompatible rules and validateJoinPayload
-        ├── matchmaker.test.js      # Unit tests for queue FIFO, 6-user scenario, and longest-waiter-first
-        ├── lifecycle.test.js       # Unit tests for recent-partner memory, ghost cleanup, and broaden prompt flow
-        ├── connectivity.test.js    # Unit tests for ICE management, fallback, matched payload, and stats validation
-        └── safety.test.js          # Unit tests for handshake auth, connection caps, token hashing, blocks, and rate limiting
+├── app/                            # Next.js 16 App Router
+│   ├── layout.jsx                  # Root layout, viewport settings, and global stylesheet import
+│   ├── page.jsx                    # Root home page (mounts ShuupApp Client Component)
+│   ├── globals.css                 # Dual-panel video layout, bottom bar controls, and accessible styles
+│   ├── health/
+│   │   └── route.js                # GET /health Route Handler
+│   └── api/
+│       └── health/
+│           └── route.js            # GET /api/health Route Handler
+├── src/
+│   ├── components/                 # React 19 Client UI Components ("use client")
+│   │   ├── ShuupApp.jsx            # Primary client state machine (WebRTC, Socket.IO, consent, call views)
+│   │   ├── ShuupLogo.jsx           # SVG retro TV logo
+│   │   ├── ConsentGate.jsx         # 18+ tester consent gate and P2P notice
+│   │   ├── ReportModal.jsx         # Accessible safety report modal (5 canonical categories)
+│   │   ├── BlockConfirmModal.jsx   # Accessible block confirmation modal
+│   │   └── PreviousPartnerNotice.jsx # 120s post-call grace countdown badge
+│   ├── lib/                        # Client helper libraries
+│   │   ├── webrtc.js               # WebRTC peer connection manager (STUN, candidate queue, stats inspection)
+│   │   └── safety-helpers.js       # Pure client safety helper functions (validation, mapping, countdown)
+│   └── server/                     # Server-only business logic (independent of Next.js)
+│       ├── config.js               # Server configuration and environment guards
+│       ├── socket-server.js        # Socket.IO connection lifecycle, event router, and grace sweeping
+│       ├── matchmaker.js           # In-memory queue, synchronous atomic matching, session store
+│       ├── compatibility.js        # Pure mutual compatibility rules and join-queue payload validator
+│       ├── signaling.js            # WebRTC signaling router scoped strictly to paired partners
+│       ├── ice.js                  # ICE server manager, cached TURN credential provider, STUN fallback
+│       ├── safety.js               # Handshake auth, token hashing, rate limiting, reports, blocks & cooldown
+│       └── storage/                # Storage adapters and queues
+│           ├── index.js            # Storage adapter factory & schema validator
+│           ├── postgres.js         # Supabase PostgreSQL adapter with RLS
+│           ├── sqlite.js           # Native node:sqlite adapter for local dev & testing
+│           ├── queue.js            # Non-blocking async queue with disk-spill durability
+│           └── schema.sql          # PostgreSQL DDL with canonical constraints and RLS
+├── scripts/                        # Database verification and migration utility scripts
+│   ├── migrate-to-supabase.js
+│   └── verify-supabase.js
+└── test/                           # Unified test suite running via `node --test`
+    ├── compatibility.test.js
+    ├── matchmaker.test.js
+    ├── lifecycle.test.js
+    ├── connectivity.test.js
+    ├── safety.test.js
+    ├── storage.test.js
+    ├── storage-durability.test.js
+    ├── postgres-adapter.test.js
+    ├── safety-helpers.test.js
+    ├── next-integration.test.js    # End-to-end HTTP & Socket.IO integration tests
+    └── production-server.test.js   # Production server boot and graceful shutdown verification
 ```

@@ -15,6 +15,7 @@ Thumbs.db
 node_modules/
 dist/
 build/
+.next/
 
 # Local data & reports
 backend/data/

@@ -8,13 +8,14 @@ This document establishes the technical constraints, coding standards, and secur
 
 | Component | Technology | Rationale |
 |---|---|---|
-| Frontend Framework | Vite + React (Plain JS) | Ultra-fast startup, static build output, zero SSR hydration pitfalls with WebRTC. Runs on port 3000. |
-| Backend Server | Plain Node.js `http` | Minimal footprint; no Express overhead needed for a Socket.IO signaling server. Runs on port 4000. |
-| Realtime Engine | Socket.IO | Battle-tested WebSocket fallback, connection heartbeats, and room management. |
-| Media Transport | Browser-native WebRTC | Direct P2P video/audio; zero third-party video SDK dependencies. |
-| Health Check | Plain Node `http.createServer` | Simple GET `/health` returning `{ status: "ok" }`. |
-| Test Runner | Node.js built-in `node --test` | Zero external testing dependencies. Executed via `npm test` (`"test": "node --test"` in `backend/package.json`). |
-| Persistence (Phase 8) | SQLite / Hosted Postgres | Auth with MFA, anonymous session analytics, accounts, bans, and moderation reports. |
+| Architecture | Unified Next.js 16 Full-Stack | Single deployable unit, unified server and client runtime, zero CORS overhead in production. |
+| Frontend Framework | Next.js 16 App Router + React 19 | Client Components with `"use client"` for WebRTC and Socket.IO; Server Components and Route Handlers for HTTP. |
+| Server Engine | Custom Node.js `http` Server (`server.js`) | Integrates Next.js request handling and persistent Socket.IO on the same port (3000). |
+| Realtime Engine | Socket.IO (v4.8.x) | Persistent WebSocket connections, heartbeats, rooms, and rate-limited event handling. |
+| Media Transport | Browser-native WebRTC | Direct P2P video/audio (`RTCPeerConnection`); zero third-party video SDK dependencies. |
+| Health Check | Route Handlers (`/health`, `/api/health`) | Native JSON responses `{ status: "ok" }`. |
+| Test Runner | Node.js built-in `node --test` | Zero external testing framework dependencies. Executed via `npm test`. |
+| Persistence (Phase 8) | PostgreSQL (Supabase) / SQLite | High-performance PostgreSQL with RLS in production; native `node:sqlite` in local dev and tests. |
 
 ---
 
