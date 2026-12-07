@@ -1,7 +1,30 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawn, spawnSync } from "node:child_process";
 import { io as ClientIO } from "socket.io-client";
+
+test("startup validates the storage backend loaded from the local environment file", async (t) => {
+  const cwd = await mkdtemp(join(tmpdir(), "omego-startup-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, ".env"), "STORAGE_BACKEND=sqlite\n");
+  const entry = fileURLToPath(new URL("../server.js", import.meta.url));
+  const result = spawnSync(process.execPath, [entry], {
+    cwd,
+    env: {
+      NODE_ENV: "production",
+      SERVER_SALT: "0123456789abcdef0123456789abcdef",
+      SUPABASE_DB_URL: "postgres://localhost/unused"
+    },
+    encoding: "utf8",
+    timeout: 5000
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /SQLite storage backend is not permitted in production/);
+});
 
 test("Custom Next.js Server Run & Shutdown", async () => {
   const testPort = 4055;
