@@ -8,7 +8,7 @@ import ReportModal from "./ReportModal.jsx";
 import BlockConfirmModal from "./BlockConfirmModal.jsx";
 import PreviousPartnerNotice from "./PreviousPartnerNotice.jsx";
 
-const BACKEND_URL = (typeof process !== "undefined" && process.env?.NEXT_PUBLIC_BACKEND_URL) || "";
+const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "";
 
 const IDENTITIES = [
   { label: "Man", icon: "👦" },
@@ -143,7 +143,9 @@ export default function OmeGoApp() {
     });
 
     socket.on("queue-status", (data) => {
-      if (!isSubmittingRef.current || uiStateRef.current !== "idle") {
+      const joinPending = isSubmittingRef.current && uiStateRef.current === "idle";
+      const waitingRejected = data.status === "rejected" && uiStateRef.current === "waiting";
+      if (!joinPending && !waitingRejected) {
         return;
       }
 
@@ -161,6 +163,7 @@ export default function OmeGoApp() {
       } else if (data.status === "rejected") {
         setUiState("idle");
         uiStateRef.current = "idle";
+        setShowBroadenBanner(false);
         setErrorMessage(data.message || "Queue request rejected.");
         setStatus("Ready. Press Start to try again.");
       }
@@ -415,7 +418,9 @@ export default function OmeGoApp() {
     }
 
     const token = getOrCreateClientToken();
+    const useVercel = !BACKEND_URL && process.env.NEXT_PUBLIC_OMEGO_VERCEL === "1";
     const socket = io(BACKEND_URL || undefined, {
+      ...(useVercel && { path: "/api/realtime", addTrailingSlash: false, transports: ["websocket"] }),
       auth: {
         clientToken: token
       }
@@ -423,29 +428,7 @@ export default function OmeGoApp() {
 
     socketRef.current = socket;
 
-    socket.on("connect", () => {
-      setIsConnected(true);
-      setErrorMessage("");
-      wireSocketEvents(socket);
-    });
-
-    socket.on("connect_error", (err) => {
-      setIsConnected(false);
-      socket.disconnect();
-      socketRef.current = null;
-
-      let msg = "Cannot reach server. Please check your connection.";
-      if (err.message === "SERVER_FULL") {
-        msg = "The server is currently full. Please try again in a few moments.";
-      } else if (err.message === "MAX_ADDRESS_CONNECTIONS_REACHED") {
-        msg = "Too many connections from this network address. Try again later.";
-      } else if (err.message === "BANNED") {
-        msg = "Access denied: Account permanently blocked.";
-      } else if (err.message) {
-        msg = `Connection error: ${err.message}`;
-      }
-      setErrorMessage(msg);
-    });
+    wireSocketEvents(socket);
   }
 
   useEffect(() => {
@@ -727,7 +710,7 @@ export default function OmeGoApp() {
               onClick={handleStart}
               disabled={isStartDisabled}
             >
-              {isSubmitting ? "Queueing..." : "Next"}
+              {isSubmitting ? "Queueing..." : "Start"}
             </button>
           )}
 

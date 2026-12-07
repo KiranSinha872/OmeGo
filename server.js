@@ -1,9 +1,6 @@
 import http from "node:http";
 import fs from "node:fs";
 import next from "next";
-import { PORT, validateStartupConfig } from "./src/server/config.js";
-import { initSocketServer } from "./src/server/socket-server.js";
-
 // Automatically load local .env if present
 if (typeof process.loadEnvFile === "function") {
   if (fs.existsSync(".env")) {
@@ -17,6 +14,9 @@ if (typeof process.loadEnvFile === "function") {
 if (process.env.NODE_ENV !== "production" && (!process.env.SERVER_SALT || process.env.SERVER_SALT.length < 32)) {
   process.env.SERVER_SALT = "dev-salt-at-least-32-chars-long-for-testing-purposes-12345";
 }
+
+const { PORT, validateStartupConfig } = await import("./src/server/config.js");
+const { initSocketServer } = await import("./src/server/socket-server.js");
 
 const dev = process.env.NODE_ENV !== "production";
 const hostname = process.env.HOSTNAME || "0.0.0.0";

@@ -390,9 +390,7 @@ html, body, #root {
 /* =================================================== */
 @media (max-width: 860px) {
   .shuup-stage {
-    height: auto;
-    min-height: 100vh;
-    overflow-y: auto;
+    height: 100dvh;
   }
 
   .shuup-video-row {
@@ -401,8 +399,8 @@ html, body, #root {
   }
 
   .shuup-video-panel {
-    height: 48vh;
-    min-height: 280px;
+    height: auto;
+    min-height: 0;
     border-right: none;
     border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   }
@@ -420,7 +418,13 @@ html, body, #root {
   }
 
   .shuup-bottom-right {
-    display: none;
+    height: auto;
+    flex: none;
+    padding: 0;
+  }
+
+  .shuup-bottom-right:not(:empty) {
+    padding-top: 8px;
   }
 
   .shuup-action-btn {

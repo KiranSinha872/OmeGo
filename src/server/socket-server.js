@@ -61,6 +61,8 @@ export function initSocketServer(httpServer, options = {}) {
   }
 
   const io = options.io || new Server(httpServer, {
+    path: options.path || "/socket.io",
+    transports: options.transports || ["polling", "websocket"],
     cors: {
       origin: options.corsOrigin || CORS_ORIGIN,
       methods: ["GET", "POST"]
